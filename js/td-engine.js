@@ -9,7 +9,7 @@ import { FLOOD_FIELD_SRC, FLOOD_PREVIEW, FLOOD_ROUTES, FLOOD_WATER_ART_PREVIEW, 
 import { SANDCASTLE_FIELD_SRC, SANDCASTLE_PREVIEW, SANDCASTLE_ROUTES, SANDCASTLE_PROPS, SANDCASTLE_PROPS_SRC, isSandcastleBuildCell, sandcastleBuildOffset } from './sandcastle-preview.js?v=20261122live1';
 import { BIRTHDAY_FIELD_SRC, BIRTHDAY_PREVIEW } from './birthday-preview.js?v=20261122live1';
 import { TURRETS, TURRET_ORDER, TURRET_MAX_HP, loadTurretSprites, loadWreckedTurretSprites, damageVsEnemy } from './turrets-data.js?v=20261118b1';
-import { effectiveTurret, turretLevel } from './turret-upgrades.js?v=20261118b1';
+import { effectiveTurret, turretLevel } from './turret-upgrades.js?v=20261130turret1';
 import { AMMO, loadAmmoSprites } from './ammo-data.js?v=20261112a1';
 import { FIELD_LAYOUT, targetPathsForRow } from './field-layout.js?v=20261112a1';
 import { drawAlienPortalVfx } from './portal-vfx.js?v=20261122b5';
