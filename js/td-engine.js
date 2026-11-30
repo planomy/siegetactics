@@ -3601,6 +3601,18 @@ export function createTDEngine(canvas, opts) {
   });
 
   return {
+    refreshDevLevels() {
+      if (!opts.devTester) return;
+      projectiles = []; upgradeFx = []; upgradeZones = [];
+      for (const t of towers) {
+        if (t.wrecked || t.type === 'hedge') continue;
+        const def = defOf(t.type);
+        const hp = Math.round((TURRET_MAX_HP[t.type] ?? 80)*(def.hpMultiplier ?? 1));
+        t.hp = Math.min(hp, Math.max(1, Math.round(t.hp / t.maxHp * hp)));
+        t.maxHp = hp; t.cooldown = 0;
+      }
+      render();
+    },
     setSelectedType(type) {
       selectedType = type;
       clearRemoval();
