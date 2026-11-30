@@ -1216,12 +1216,14 @@ export function createTDEngine(canvas, opts) {
     const pos = enemyWorldPos(target);
     const dx = pos.x - tower.x;
     const dy = pos.y - tower.y;
-    projectiles.push({
+    const count = def.burstCount ?? 1;
+    for (let shot = 0; shot < count; shot++) projectiles.push({
+      delay: shot * 0.075,
       x: tower.x,
       y: tower.y,
       tx: pos.x,
       ty: pos.y,
-      damage: def.damage,
+      damage: count > 1 ? Math.max(1, Math.round(def.damage / count * 1.2)) : def.damage,
       speed: def.boltSpeed ?? 320,
       type: tower.type,
       aoe: def.aoe ?? 0,
@@ -1852,12 +1854,42 @@ export function createTDEngine(canvas, opts) {
     enemies.forEach((e) => fireEnemy(e, dt * speedMult));
 
     projectiles.forEach((p) => {
+      if (p.delay > 0) { p.delay -= dt * speedMult; return; }
+      const def = defOf(p.type);
+      if (def.homing) {
+        const target = enemies.find(e => e.id === p.targetId);
+        if (target) { const pos = enemyWorldPos(target); p.tx = pos.x; p.ty = pos.y; }
+      }
       const dx = p.tx - p.x;
       const dy = p.ty - p.y;
       const dist = Math.hypot(dx, dy);
       const step = p.speed * dt * speedMult;
       if (step >= dist) {
+        const extra = def.chainCount ?? def.pierceCount ?? 0;
+        const primary = enemies.find(e => e.id === p.targetId);
+        const origin = primary ? enemyWorldPos(primary) : { x: p.tx, y: p.ty };
+        const secondary = extra ? enemies.filter(e => {
+          if (e.id === p.targetId) return false;
+          const q = enemyWorldPos(e);
+          const dx = q.x - origin.x, dy = q.y - origin.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= (p.aoe ?? 0)) return false;
+          if (def.pierceCount) {
+            const along = dx * Math.cos(p.angle) + dy * Math.sin(p.angle);
+            const across = Math.abs(-dx * Math.sin(p.angle) + dy * Math.cos(p.angle));
+            return along > 0 && along <= 110 && across <= 20;
+          }
+          return dist <= (def.chainRadius ?? 70);
+        }).sort((a,b) => {
+          const q = enemyWorldPos(a), r = enemyWorldPos(b);
+          return Math.hypot(q.x-origin.x,q.y-origin.y)-Math.hypot(r.x-origin.x,r.y-origin.y);
+        }).slice(0, extra) : [];
         applyDamage(p.tx, p.ty, p.damage, p.aoe, p.targetId, p.type);
+        for (const e of secondary) {
+          if (!enemies.some(other => other.id === e.id)) continue;
+          const q = enemyWorldPos(e);
+          applyDamage(q.x, q.y, Math.max(1, Math.round(p.damage * .45)), 0, e.id, p.type);
+        }
         p.speed = 0;
       } else {
         p.x += (dx / dist) * step;
@@ -2558,6 +2590,7 @@ export function createTDEngine(canvas, opts) {
   function drawProjectiles() {
     const scale = Math.max(0.85, height / 576);
     projectiles.forEach((p) => {
+      if (p.delay > 0) return;
       const def = defOf(p.type);
       const ammo = AMMO[p.type];
       const img = ammoSprites[p.type];
@@ -3333,7 +3366,7 @@ export function createTDEngine(canvas, opts) {
     const maxHp =
       selectedType === 'hedge'
         ? HEDGE_MAX_HP
-        : TURRET_MAX_HP[/** @type {keyof typeof TURRET_MAX_HP} */ (selectedType)] ?? 80;
+        : Math.round((TURRET_MAX_HP[/** @type {keyof typeof TURRET_MAX_HP} */ (selectedType)] ?? 80) * (def?.hpMultiplier ?? 1));
     const buildTotal = selectedType === 'hedge' ? 0 : buildTimeForPlacementCost(def?.placementCost ?? 15);
     // Rebuilding on a wreck clears the crumpled turret so the square is free.
     towers = towers.filter((t) => !(t.wrecked && t.row === pick.cell.row && t.col === pick.cell.col));
