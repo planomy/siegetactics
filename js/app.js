@@ -3,9 +3,9 @@ import { getMissionForDifficulty, SLICE_MISSION_ID } from './missions-data.js?v=
 import { balanceMission, startingSiegeCoins } from './battle-balance.js?v=20261114v1';
 import { initForge } from './forge.js';
 import { renderShopBar, updateShopBar } from './shop.js?v=20261116b1';
-import { renderArmory } from './armory.js?v=20261130turret1';
-import { normalizeTurretLevels, normalizeCores, setTurretLevels, nextUpgrade, anyUpgradeReady, turretLevel, crystalsSpentOnLevels } from './turret-upgrades.js?v=20261130turret1';
-import { createTDEngine } from './td-engine.js?v=20261130dev1';
+import { renderArmory } from './armory.js?v=20261118b1';
+import { normalizeTurretLevels, normalizeCores, setTurretLevels, nextUpgrade, anyUpgradeReady, turretLevel, crystalsSpentOnLevels } from './turret-upgrades.js?v=20261118b1';
+import { createTDEngine } from './td-engine.js?v=20261122live14';
 import { TURRETS, TURRET_ORDER, STARTER_TURRETS } from './turrets-data.js?v=20261118b1';
 import { createAudio } from './audio.js?v=20261118w8';
 import { createMusic, STREAK_MUSIC_FROM } from './music.js?v=20261113a3';
@@ -32,7 +32,7 @@ import { computeStars, badgeSrc } from './stars.js';
 import { computeBragHeadline, computeNextGoal, renderNextGoal } from './progression.js?v=20261112a1';
 import { preloadField, preloadDeployAssets, getFieldImage } from './preload.js?v=20261114t1';
 import { animateResultsStats, animateProgressFill, animateTallyPair } from './tally.js';
-import { renderHome, renderMissionControl, renderInvasionBriefing, renderSiegeStats, stopMissionDossier, renderTopbarBadges, vaultTierFor, showVaultUpgrade, rerollMissionArt, countShieldsEarned, isSpecialMission, SPECIAL_MISSION_XP_MULTIPLIER, showMapPieceFound } from './home.js?v=20261130turret1';
+import { renderHome, renderMissionControl, renderInvasionBriefing, renderSiegeStats, stopMissionDossier, renderTopbarBadges, vaultTierFor, showVaultUpgrade, rerollMissionArt, countShieldsEarned, isSpecialMission, SPECIAL_MISSION_XP_MULTIPLIER, showMapPieceFound } from './home.js?v=20261118s5';
 import { normalizeEnemyDefeats, recordEnemyDefeat, enemyDefeatCount } from './enemy-tally.js?v=20261112n';
 import { renderPowerCore, pickForgeSquad, pickForgeTitle } from './power-core.js?v=20261117d1';
 import { initHowToPlay } from './how-to-play.js?v=20261119c2';
@@ -141,7 +141,6 @@ const defaultSave = {
 
 /** @type {SaveData} */
 let save = loadSave();
-if (DEV.enabled) { save.unlockedTurrets = [...TURRET_ORDER]; save.xp = Math.max(save.xp, 9999); save.grannyUnlocked = true; }
 setGateRemainingProvider(() => answersForCharge(GATE.questionsRequired - gateProgress(save.trainingGate).done, getDifficultyLevel()));
 setTurretLevels(save.turretLevels);
 
@@ -2444,7 +2443,6 @@ function mountTDEngine(canvas, mission) {
     ['wave', 'time', 'blasted', 'score', 'coins'].map((key) => [key, document.getElementById(`siege-header-${key}`)])
   );
   tdEngine = createTDEngine(canvas, {
-    devTester: DEV.enabled,
     maze: !DEV.lanes,
     yardLayout: DEV.yard,
     // Friend challenges / mission replay rebuild the same seeded backyard.
@@ -2530,7 +2528,6 @@ function mountTDEngine(canvas, mission) {
       }
     },
     trySpend: (type) => {
-      if (DEV.enabled) return true;
       if (type !== 'hedge' && !isUnlocked(type)) {
         showToast(`Unlock that turret with ${ECONOMY.forgeXpLabel} first.`, { variant: 'shop' });
         return false;
@@ -2969,33 +2966,6 @@ function bindUI() {
       showToast('Dev: siege loaded.', { variant: 'success' });
     });
     actions?.insertBefore(devBtn, actions.firstChild);
-    const panel = document.createElement('details');
-    panel.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:9999;background:#14192a;color:#fff;border:1px solid #ffc766;border-radius:10px;padding:9px;max-width:calc(100vw - 24px);font:14px system-ui;box-shadow:0 4px 20px #0008';
-    panel.innerHTML = '<summary style="cursor:pointer;color:#ffc766;font-weight:bold">DEV · WEAPON LAB</summary><div style="display:grid;gap:7px;margin-top:8px"><select aria-label="Turret" data-dev-turret></select><div style="display:flex;gap:6px"><button data-dev-prev>◀</button><select aria-label="Upgrade level" data-dev-level><option value="1">★ Level 1</option><option value="2">★★ Level 2</option><option value="3">★★★ Level 3</option></select><button data-dev-next>▶</button></div><button data-dev-place>SELECT / PLACE FREE</button><button data-dev-all>APPLY LEVEL TO ALL</button><button data-dev-restart>RESET TEST SIEGE</button><button data-dev-armory>OPEN ARMORY</button><a href="./" style="color:#ffc766">EXIT DEV MODE</a><small>Test save only · click lawn to place</small></div>';
-    document.body.append(panel);
-    const weapon = panel.querySelector('[data-dev-turret]');
-    const tier = panel.querySelector('[data-dev-level]');
-    for (const id of TURRET_ORDER) weapon.add(new Option(TURRETS[id].name,id));
-    function applyTestLevel(all=false) {
-      const id = weapon.value, level = Number(tier.value);
-      const levels = {...save.turretLevels};
-      for (const key of all ? TURRET_ORDER : [id]) { if(level===1) delete levels[key]; else levels[key]=level; }
-      save.turretLevels=levels; setTurretLevels(levels);
-      tdEngine?.refreshDevLevels();
-      refreshShopBarFromSave();
-      if (screens.armory?.classList.contains('active')) renderArmoryScreen();
-      showToast(`DEV: ${all?'All turrets':TURRETS[id].name} · Level ${level}`);
-    }
-    weapon.addEventListener('change',()=>{tier.value=String(turretLevel(weapon.value)); if(tdEngine) selectTurret(weapon.value);});
-    tier.addEventListener('change',()=>applyTestLevel());
-    function cycle(delta){weapon.selectedIndex=(weapon.selectedIndex+delta+TURRET_ORDER.length)%TURRET_ORDER.length;weapon.dispatchEvent(new Event('change'));}
-    panel.querySelector('[data-dev-prev]').onclick=()=>cycle(-1);
-    panel.querySelector('[data-dev-next]').onclick=()=>cycle(1);
-    panel.querySelector('[data-dev-all]').onclick=()=>applyTestLevel(true);
-    panel.querySelector('[data-dev-place]').onclick=()=>{if(!screens.siege?.classList.contains('active') || !tdEngine) launchTestSiege(); applyTestLevel();selectTurret(weapon.value);};
-    panel.querySelector('[data-dev-restart]').onclick=()=>{launchTestSiege();selectTurret(weapon.value);};
-    panel.querySelector('[data-dev-armory]').onclick=()=>openArmory();
-    tier.value=String(turretLevel(weapon.value));
     showToast(DEV.skipToSiege ? 'Dev mode — loading siege…' : 'Dev mode on.');
   }
 }

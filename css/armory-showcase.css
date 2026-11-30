@@ -951,18 +951,3 @@
   height: 56px;
   object-fit: contain;
 }
-
-/* Owned-only, explicitly started five-second ammo showcase. */
-.armory-range[hidden] { display:none!important; }
-.armory-feature-visual:has(.armory-range[hidden]) .armory-feature-turret { animation:none; margin-right:0; }
-.armory-test-btn { margin:8px 0; border:1px solid var(--turret-color); color:#fff; background:#201c30; min-height:40px; }
-.armory-ability { font-size:.94rem; font-weight:800; color:#ffe4a3; margin:5px 0; }
-.armory-range[data-tier="2"] .range-shot { filter:drop-shadow(0 0 8px var(--turret-color)); }
-.armory-range[data-tier="3"] .range-shot { filter:drop-shadow(0 0 12px var(--turret-color)); }
-.range-special-fx { position:absolute; left:72%; top:37%; width:24%; height:38%; border-radius:50%; border:3px solid var(--turret-color); box-shadow:0 0 14px var(--turret-color); opacity:0; animation:range-pop 2.4s ease-out infinite; }
-.armory-range[data-tier="3"] .range-special-fx { outline:2px solid var(--turret-color); outline-offset:9px; }
-.armory-range[data-weapon="meteor-mortar"] .range-special-fx,
-.armory-range[data-weapon="slime-spitter"] .range-special-fx,
-.armory-range[data-weapon="glue-goo"] .range-special-fx { top:60%; height:16%; background:radial-gradient(ellipse,var(--turret-color),transparent 75%); animation:range-special-pool 2.4s infinite; }
-@keyframes range-special-pool { 0%,55%{opacity:0;} 62%,85%{opacity:.8;} 100%{opacity:0;} }
-@media(prefers-reduced-motion:reduce){ .range-special-fx{animation:none!important;opacity:.4;} }

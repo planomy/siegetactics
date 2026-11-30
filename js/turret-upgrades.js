@@ -100,25 +100,6 @@ export function effectiveTurret(type) {
   if (base.magnetBonus) def.magnetBonus = base.magnetBonus + (level - 1);
   if (base.slowDuration) def.slowDuration = +(base.slowDuration * (1 + (b.power - 1) / 2)).toFixed(2);
   if (base.freezeDuration) def.freezeDuration = +(base.freezeDuration * (1 + (b.power - 1) / 2)).toFixed(2);
-  // Specialisation is additive; the base sprite, ammo and origin remain unchanged.
-  const tier = level - 1;
-  switch (type) {
-    case 'granny-blaster': def.burstCount = level; break;
-    case 'zap-sprinkler': def.chainCount = tier; def.chainRadius = 65 + 15 * tier; break;
-    case 'slime-spitter': def.aoe = 18 + 10 * tier; def.slowDuration = 2.5 + tier; break;
-    case 'plasma-daisy': def.chainCount = tier; def.chainRadius = 45 + 10 * tier; break;
-    case 'boom-gnome': def.aoe = Math.round(base.aoe * (1 + .25 * tier)); break;
-    case 'sonic-slicer': def.aoe = Math.round(base.aoe * (1 + .22 * tier)); break;
-    case 'thunder-bucket': def.chainCount = tier; def.chainRadius = 85; break;
-    case 'rocket-rooster': def.burstCount = level; def.homing = true; break;
-    case 'laser-lantern': def.pierceCount = tier; break;
-    case 'meteor-mortar': def.aoe = Math.round(base.aoe * (1 + .22 * tier)); break;
-    case 'glue-goo': def.slowDuration = base.slowDuration + tier; break;
-    case 'freeze-fridge': def.freezeDuration = base.freezeDuration + .3 * tier; break;
-    case 'decoy-gnome': def.hpMultiplier = 1 + .5 * tier; break;
-    case 'xp-magnet': def.magnetRadius = Math.round(base.magnetRadius * (1 + .2 * tier)); break;
-    case 'repair-shed': def.repairHpPerSec = base.repairHpPerSec * (1 + .5 * tier); break;
-  }
   cache.set(key, def);
   return def;
 }
