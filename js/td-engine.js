@@ -251,6 +251,7 @@ export function createTDEngine(canvas, opts) {
   let enemies = [];
   /** @type {Projectile[]} */
   let projectiles = [];
+  let upgradeFx = [];
   /** @type {EnemyShot[]} */
   let enemyShots = [];
   let nextEnemyId = 1;
@@ -1816,6 +1817,7 @@ export function createTDEngine(canvas, opts) {
     if (!rolling) tickSiegeClock(dt);
 
     waveTime += dt;
+    upgradeFx = upgradeFx.filter(f => (f.life -= dt * speedMult) > 0);
     if (phase === 'wave') updateSpawner();
 
     enemies.forEach((e) => {
@@ -1884,10 +1886,12 @@ export function createTDEngine(canvas, opts) {
           const q = enemyWorldPos(a), r = enemyWorldPos(b);
           return Math.hypot(q.x-origin.x,q.y-origin.y)-Math.hypot(r.x-origin.x,r.y-origin.y);
         }).slice(0, extra) : [];
+        if (def.level > 1) addUpgradeFx({ type: p.type, x: p.tx, y: p.ty, radius: Math.max(16, p.aoe || 0), level: def.level });
         applyDamage(p.tx, p.ty, p.damage, p.aoe, p.targetId, p.type);
         for (const e of secondary) {
           if (!enemies.some(other => other.id === e.id)) continue;
           const q = enemyWorldPos(e);
+          addUpgradeFx({ type: p.type, x: origin.x, y: origin.y, tx: q.x, ty: q.y, level: def.level });
           applyDamage(q.x, q.y, Math.max(1, Math.round(p.damage * .45)), 0, e.id, p.type);
         }
         p.speed = 0;
@@ -1993,6 +1997,7 @@ export function createTDEngine(canvas, opts) {
       waveTime = 0;
       enemies = [];
       projectiles = [];
+      upgradeFx = [];
       enemyShots = [];
     }
     cupcakeMissiles = [];
@@ -2046,6 +2051,7 @@ export function createTDEngine(canvas, opts) {
     });
     if (!maze) {
       projectiles = [];
+      upgradeFx = [];
       enemyShots = [];
     }
     if (siegeTimeLeft <= 0 || siegeTimerEnded) {
@@ -2063,6 +2069,7 @@ export function createTDEngine(canvas, opts) {
       pendingMissionEnd = { won, startedAt: performance.now() };
       enemies = [];
       projectiles = [];
+      upgradeFx = [];
       enemyShots = [];
       setPhase('finale');
       if (!rafId) {
@@ -2587,6 +2594,51 @@ export function createTDEngine(canvas, opts) {
     ctx.fill();
   }
 
+  function addUpgradeFx(f) {
+    if (upgradeFx.length >= 160) upgradeFx.shift();
+    const duration = f.tx == null ? .32 : .23;
+    upgradeFx.push({ ...f, life: duration, duration });
+  }
+
+  function drawUpgradeFx() {
+    for (const f of upgradeFx) {
+      const def = defOf(f.type);
+      const t = 1 - f.life / f.duration;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - t);
+      ctx.strokeStyle = def.color;
+      ctx.fillStyle = def.color;
+      ctx.lineCap = 'round';
+      if (f.tx != null) {
+        const dx = f.tx - f.x, dy = f.ty - f.y;
+        const len = Math.hypot(dx, dy) || 1;
+        ctx.lineWidth = f.level === 3 ? 5 : 3;
+        ctx.beginPath(); ctx.moveTo(f.x, f.y);
+        if (f.type !== 'laser-lantern') {
+          for (let k = 1; k < 7; k++) {
+            const offset = Math.sin(k * 7 + t * 18) * 8;
+            ctx.lineTo(f.x + dx*k/7 - dy/len*offset, f.y + dy*k/7 + dx/len*offset);
+          }
+        }
+        ctx.lineTo(f.tx, f.ty); ctx.stroke();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
+      } else {
+        const r = f.radius * (.3 + .9*t);
+        ctx.lineWidth = f.level === 3 ? 3 : 2;
+        ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, Math.PI*2); ctx.stroke();
+        if (f.level === 3) {
+          ctx.beginPath(); ctx.arc(f.x, f.y, r*.65, 0, Math.PI*2); ctx.stroke();
+        }
+        for (let k=0; k<8; k++) {
+          const a = k*Math.PI/4;
+          const x = f.x + Math.cos(a)*r, y = f.y + Math.sin(a)*r;
+          ctx.beginPath(); ctx.arc(x,y,Math.max(1,3*(1-t)),0,Math.PI*2); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   function drawProjectiles() {
     const scale = Math.max(0.85, height / 576);
     projectiles.forEach((p) => {
@@ -2594,7 +2646,22 @@ export function createTDEngine(canvas, opts) {
       const def = defOf(p.type);
       const ammo = AMMO[p.type];
       const img = ammoSprites[p.type];
+      const tier = (def.level ?? 1) - 1;
       const size = (ammo?.size ?? (def?.boltSize ?? 5) * 4) * scale;
+      if (tier > 0) {
+        ctx.save();
+        const length = size * (tier === 2 ? 1.8 : 1.1);
+        const bx = p.x - Math.cos(p.angle) * length;
+        const by = p.y - Math.sin(p.angle) * length;
+        const trail = ctx.createLinearGradient(bx, by, p.x, p.y);
+        trail.addColorStop(0, 'transparent');
+        trail.addColorStop(1, def.color);
+        ctx.strokeStyle = trail;
+        ctx.lineWidth = size * (tier === 2 ? .24 : .14);
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(p.x, p.y); ctx.stroke();
+        ctx.restore();
+      }
 
       if (img) {
         const aspect = img.width / img.height || 1;
@@ -2604,6 +2671,10 @@ export function createTDEngine(canvas, opts) {
         ctx.translate(p.x, p.y);
         if (ammo?.forwardAngle !== undefined) {
           ctx.rotate(p.angle - ammo.forwardAngle);
+        }
+        if (tier > 0) {
+          ctx.shadowColor = def.color;
+          ctx.shadowBlur = tier === 2 ? 12 : 6;
         }
         ctx.drawImage(img, -w / 2, -h / 2, w, h);
         ctx.restore();
@@ -3283,6 +3354,7 @@ export function createTDEngine(canvas, opts) {
       else drawEnemies();
       garden.draw(ctx, width, height, 'air');
       drawProjectiles();
+      drawUpgradeFx();
       drawEnemyShots();
       drawCupcakeMissiles();
       updateBattleHud();
