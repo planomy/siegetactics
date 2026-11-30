@@ -252,6 +252,7 @@ export function createTDEngine(canvas, opts) {
   /** @type {Projectile[]} */
   let projectiles = [];
   let upgradeFx = [];
+  let upgradeZones = [];
   /** @type {EnemyShot[]} */
   let enemyShots = [];
   let nextEnemyId = 1;
@@ -1281,6 +1282,10 @@ export function createTDEngine(canvas, opts) {
       e.slowUntil = Math.max(e.slowUntil, waveTime + (def.slowDuration ?? 3));
       hit = true;
     }
+    if (hit && def.level > 1) {
+      addUpgradeFx({type: tower.type, x: tower.x, y: tower.y, radius: def.range, level: def.level});
+      if (def.level === 3) addUpgradeZone(tower.type, tower.x, tower.y, def.range, 2.5, 0);
+    }
     return hit;
   }
 
@@ -1818,6 +1823,7 @@ export function createTDEngine(canvas, opts) {
 
     waveTime += dt;
     upgradeFx = upgradeFx.filter(f => (f.life -= dt * speedMult) > 0);
+    updateUpgradeZones(dt * speedMult);
     if (phase === 'wave') updateSpawner();
 
     enemies.forEach((e) => {
@@ -1886,7 +1892,19 @@ export function createTDEngine(canvas, opts) {
           const q = enemyWorldPos(a), r = enemyWorldPos(b);
           return Math.hypot(q.x-origin.x,q.y-origin.y)-Math.hypot(r.x-origin.x,r.y-origin.y);
         }).slice(0, extra) : [];
-        if (def.level > 1) addUpgradeFx({ type: p.type, x: p.tx, y: p.ty, radius: Math.max(16, p.aoe || 0), level: def.level });
+        if (def.level > 1) {
+          addUpgradeFx({ type: p.type, x: p.tx, y: p.ty, radius: Math.max(16, p.aoe || 0), level: def.level });
+          if (p.type === 'meteor-mortar') addUpgradeZone(p.type, p.tx, p.ty, p.aoe * .8, def.level === 3 ? 2.5 : 1.5, Math.max(1, Math.round(p.damage * .09)));
+          if (p.type === 'slime-spitter' && def.level === 3) addUpgradeZone(p.type, p.tx, p.ty, p.aoe, 3, 0);
+          if (p.type === 'boom-gnome' && def.level === 3) {
+            for (let k=0; k<3; k++) {
+              const a = p.angle + k*Math.PI*2/3;
+              const x = p.tx + Math.cos(a)*p.aoe*.75, y = p.ty + Math.sin(a)*p.aoe*.75;
+              addUpgradeFx({type:p.type,x,y,radius:p.aoe*.45,level:3});
+              applyDamage(x,y,Math.max(1,Math.round(p.damage*.16)),p.aoe*.45,null,p.type);
+            }
+          }
+        }
         applyDamage(p.tx, p.ty, p.damage, p.aoe, p.targetId, p.type);
         for (const e of secondary) {
           if (!enemies.some(other => other.id === e.id)) continue;
@@ -1997,7 +2015,7 @@ export function createTDEngine(canvas, opts) {
       waveTime = 0;
       enemies = [];
       projectiles = [];
-      upgradeFx = [];
+      upgradeFx = [];      upgradeZones = [];
       enemyShots = [];
     }
     cupcakeMissiles = [];
@@ -2051,7 +2069,7 @@ export function createTDEngine(canvas, opts) {
     });
     if (!maze) {
       projectiles = [];
-      upgradeFx = [];
+      upgradeFx = [];      upgradeZones = [];
       enemyShots = [];
     }
     if (siegeTimeLeft <= 0 || siegeTimerEnded) {
@@ -2069,7 +2087,7 @@ export function createTDEngine(canvas, opts) {
       pendingMissionEnd = { won, startedAt: performance.now() };
       enemies = [];
       projectiles = [];
-      upgradeFx = [];
+      upgradeFx = [];      upgradeZones = [];
       enemyShots = [];
       setPhase('finale');
       if (!rafId) {
@@ -2594,6 +2612,50 @@ export function createTDEngine(canvas, opts) {
     ctx.fill();
   }
 
+  function addUpgradeZone(type,x,y,radius,duration,damage) {
+    // Keep overlapping patches from multiplying damage indefinitely.
+    if (upgradeZones.some(z => z.type === type && Math.hypot(z.x-x,z.y-y) < radius*.55)) return;
+    if (upgradeZones.length >= 32) upgradeZones.shift();
+    upgradeZones.push({type,x,y,radius,life:duration,duration,damage,tick:0});
+  }
+
+  function updateUpgradeZones(dt) {
+    for (const z of upgradeZones) {
+      z.life -= dt;
+      if (z.life <= 0) continue;
+      z.tick -= dt;
+      if (z.tick > 0) continue;
+      z.tick = .5;
+      if (z.damage > 0) applyDamage(z.x,z.y,z.damage,z.radius,null,z.type);
+      else for (const e of enemies) {
+        if (e.flying) continue;
+        const q = enemyWorldPos(e);
+        if (Math.hypot(q.x-z.x,q.y-z.y) <= z.radius) e.slowUntil = Math.max(e.slowUntil,waveTime+.8);
+      }
+    }
+    upgradeZones = upgradeZones.filter(z=>z.life>0);
+  }
+
+  function drawUpgradeZones() {
+    for (const z of upgradeZones) {
+      ctx.save();
+      const heat = z.type === 'meteor-mortar';
+      const color = heat ? '#ff641c' : z.type === 'glue-goo' ? '#b565ff' : '#75dc20';
+      ctx.globalAlpha = Math.min(1,z.life*2)*.65;
+      const g = ctx.createRadialGradient(z.x,z.y,0,z.x,z.y,z.radius);
+      g.addColorStop(0,heat?'#492219':color);
+      g.addColorStop(.68,color);g.addColorStop(1,'transparent');
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(z.x,z.y,z.radius,0,Math.PI*2);ctx.fill();
+      for(let k=0;k<7;k++){
+        const a=k*2.4+waveTime*.35, r=z.radius*(.25+.45*((k*3)%7)/7);
+        const x=z.x+Math.cos(a)*r, y=z.y+Math.sin(a)*r;
+        ctx.fillStyle=heat?'#ffd166':'#dcffab';
+        ctx.beginPath();ctx.arc(x,y,2+Math.sin(waveTime*8+k)*1.3,0,Math.PI*2);ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
   function addUpgradeFx(f) {
     if (upgradeFx.length >= 160) upgradeFx.shift();
     const duration = f.tx == null ? .32 : .23;
@@ -2628,6 +2690,16 @@ export function createTDEngine(canvas, opts) {
         ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, Math.PI*2); ctx.stroke();
         if (f.level === 3) {
           ctx.beginPath(); ctx.arc(f.x, f.y, r*.65, 0, Math.PI*2); ctx.stroke();
+        }
+        if (f.type === 'freeze-fridge') {
+          ctx.strokeStyle='#e1fbff';
+          for(let k=0;k<8;k++){
+            const a=k*Math.PI/4;
+            ctx.beginPath();ctx.moveTo(f.x+Math.cos(a)*r*.25,f.y+Math.sin(a)*r*.25);
+            ctx.lineTo(f.x+Math.cos(a)*r,f.y+Math.sin(a)*r);ctx.stroke();
+          }
+        } else if (f.type === 'sonic-slicer') {
+          for(let k=1;k<=3;k++){ctx.beginPath();ctx.arc(f.x,f.y,r*k/3,0,Math.PI*2);ctx.stroke();}
         }
         for (let k=0; k<8; k++) {
           const a = k*Math.PI/4;
@@ -3353,6 +3425,7 @@ export function createTDEngine(canvas, opts) {
       if (maze) drawFlyingEnemies();
       else drawEnemies();
       garden.draw(ctx, width, height, 'air');
+      drawUpgradeZones();
       drawProjectiles();
       drawUpgradeFx();
       drawEnemyShots();
