@@ -41,8 +41,9 @@ const RANGE_ALIENS = ['monster1', 'monster2', 'monster3', 'monster4', 'monster5'
  * and pops, then a new one arrives. Support turrets show what they do instead of shooting.
  * @param {string} id @param {string} role @param {boolean} mystery
  */
-function renderFiringRange(id, role, mystery) {
-  if (mystery) return '';
+function renderFiringRange(id, role, mystery, owned) {
+  if (mystery || !owned) return '';
+  const level = turretLevel(id);
   const alien = RANGE_ALIENS[TURRET_ORDER.indexOf(id) % RANGE_ALIENS.length];
   const ammo = AMMO[id]?.sprite ?? (role === 'glue' ? AMMO['slime-spitter']?.sprite : null);
   const support = role === 'magnet' || role === 'repair' || role === 'decoy';
@@ -55,12 +56,13 @@ function renderFiringRange(id, role, mystery) {
       ? [1, 2, 3, 4].map((n) => `<span class="range-spark range-spark--${n}">✚</span>`).join('')
       : role === 'decoy' ? '<span class="range-huh">?!</span>' : '';
   return `
-    <div class="armory-range${support ? ' armory-range--support' : ''}" data-role="${role}" aria-hidden="true">
+    <div class="armory-range${support ? ' armory-range--support' : ''}" data-role="${role}" data-weapon="${id}" data-tier="${level}" hidden aria-hidden="true">
       <span class="range-muzzle"></span>
       ${shots}
       <div class="range-alien"><img src="assets/enemies/${alien}.png" alt="" /><span class="range-hp"><i></i></span></div>
       <span class="range-pop"></span>
       ${extras}
+      ${level > 1 ? '<span class="range-special-fx"></span>' : ''}
     </div>`;
 }
 
@@ -139,6 +141,30 @@ export function isMysteryTurret(id, xp, unlocked) {
   return id !== teaser;
 }
 
+const ABILITIES = {
+  'granny-blaster':['Rapid shots','Double burst','Triple burst'],
+  'zap-sprinkler':['Electric bolts','Hits one extra alien','Hits two extra aliens'],
+  'slime-spitter':['Slowing slime','Sticky splash','Lingering slime pool'],
+  'plasma-daisy':['Plasma seeds','Splits to a second alien','Splits to two extra aliens'],
+  'boom-gnome':['Explosive bomb','Wider explosion','Three cluster blasts'],
+  'sonic-slicer':['Sound wave','Wider shockwave','Even wider shockwave'],
+  'thunder-bucket':['Lightning strike','Extra lightning strike','Two extra lightning strikes'],
+  'rocket-rooster':['Rocket','Twin homing rockets','Triple homing rockets'],
+  'laser-lantern':['Laser pulse','Pierces one extra alien','Pierces two extra aliens'],
+  'meteor-mortar':['Fireball','Burning crater','Longer burning crater'],
+  'glue-goo':['Slowing goo','Longer slow','Persistent sticky zone'],
+  'freeze-fridge':['Ice blast','Longer freeze','Longer, wider freeze'],
+  'decoy-gnome':['Distracts aliens','50% more health','Double health'],
+  'xp-magnet':['Bonus rewards','More rewards and reach','Even more rewards and reach'],
+  'repair-shed':['Repairs nearby turrets','50% faster repairs','Double repair speed']
+};
+function abilityText(id,level) { return ABILITIES[id]?.[level-1] ?? ''; }
+let testTimer = null;
+function stopTest(host) {
+  clearTimeout(testTimer);
+  host.querySelectorAll('.armory-range').forEach(r=>r.hidden=true);
+  host.querySelectorAll('[data-test-weapon]').forEach(b=>{b.disabled=false;b.textContent='TEST WEAPON · 5 SEC';});
+}
 function renderArmoryFeature(id, xp, cores, unlocked) {
   const turret = TURRETS[id];
   if (!turret) return '';
@@ -159,7 +185,7 @@ function renderArmoryFeature(id, xp, cores, unlocked) {
       </button>`
     : '';
   const explain = owned
-    ? up?.ready ? 'More damage, more range, faster shots. Power it up!'
+    ? up?.ready ? `NEXT UPGRADE: ${abilityText(id, up.level)}`
       : up ? `Level ${up.level} costs ${coreText(up.cost)}. You have ${coreText(cores)}. Collect crystals by finishing 10-question missions and ranking up topics.`
       : 'Fully upgraded. This turret is at maximum power.'
     : ready ? 'Select this weapon in the grid below to unlock it permanently.' : 'Keep doing maths and earning Forge XP to unlock this weapon.';
@@ -168,7 +194,7 @@ function renderArmoryFeature(id, xp, cores, unlocked) {
       <div class="armory-feature-visual" aria-hidden="true">
         <div class="armory-feature-aura"></div>
         <img class="armory-feature-turret ${turret.flipX ? 'flip-x' : ''}${mystery ? ' is-mystery' : ''}" src="${turret.sprite}" alt="" width="230" height="230" />
-        ${renderFiringRange(id, role, mystery)}
+        ${renderFiringRange(id, role, mystery, owned)}
       </div>
       <div class="armory-feature-copy">
         <span class="armory-feature-eyebrow">WEAPON SPOTLIGHT · FIELD TEST</span>
@@ -176,6 +202,7 @@ function renderArmoryFeature(id, xp, cores, unlocked) {
         <p>${mystery ? 'Nobody knows what this one does yet. Keep earning Forge XP to find out!' : turret.desc}</p>
         <strong>${state}</strong>
         <div class="armory-feature-stats">${mystery ? '??? · ??? · ???' : turretStatLine(owned ? current : turret)}</div>
+        ${owned ? `<button type="button" class="btn btn-sm armory-test-btn" data-test-weapon="${id}">TEST WEAPON · 5 SEC</button><div class="armory-ability">${abilityText(id, level)}</div>` : ''}
         ${upgradeButton}
         <span class="armory-feature-explain">${explain}</span>
       </div>
@@ -239,6 +266,7 @@ export function renderArmory(host, callbacks) {
     `;
   }).join('');
 
+  stopTest(host);
   host.innerHTML = `
     <div class="panel armory-panel">
       <div class="armory-toolbar">
@@ -271,8 +299,22 @@ export function renderArmory(host, callbacks) {
     if (id) callbacks.onBuyGear?.(id);
   }));
 
-  // One delegated listener — choose() used to re-bind on every preview and stack handlers.
-  host.addEventListener('click', (event) => {
+  // Replace handler on render so upgrades cannot stack old callbacks.
+  if (host._armoryClick) host.removeEventListener('click', host._armoryClick);
+  host._armoryClick = (event) => {
+    const test = event.target instanceof Element ? event.target.closest('[data-test-weapon]') : null;
+    if (test) {
+      const id = test.getAttribute('data-test-weapon');
+      if (!unlocked.has(id)) return;
+      stopTest(host);
+      const range = test.closest('.armory-feature')?.querySelector('.armory-range');
+      if (!range) return;
+      range.hidden = false;
+      test.disabled = true;
+      test.textContent = 'TESTING…';
+      testTimer = setTimeout(()=>stopTest(host),5000);
+      return;
+    }
     const btn = /** @type {HTMLElement|null} */ (event.target instanceof Element
       ? event.target.closest('[data-upgrade-id]')
       : null);
@@ -282,7 +324,8 @@ export function renderArmory(host, callbacks) {
     armoryPreviewId = id;
     const level = turretLevel(id) + 1;
     if (onUpgrade(id)) showToast(`${TURRETS[id].name} upgraded to level ${level}!`, { variant: 'success' });
-  });
+  };
+  host.addEventListener('click', host._armoryClick);
 
   host.querySelectorAll('.armory-card').forEach((btn) => {
     // iPad delivers the tap to the turret art and often drops the click, especially
@@ -295,6 +338,7 @@ export function renderArmory(host, callbacks) {
       if (!id || !TURRETS[id]) return;
       armoryPreviewId = id;
       const preview = host.querySelector('#armory-feature-host');
+      stopTest(host);
       if (preview) preview.innerHTML = renderArmoryFeature(id, xp, cores, unlocked);
       host.querySelectorAll('.armory-card').forEach((card) => {
         card.classList.toggle('armory-card--previewing', card === btn);
